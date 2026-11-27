@@ -116,7 +116,7 @@ export default function FFLSearch({
     setNoResults(false)
 
     try {
-      const searchType = isFFLSearch ? 'ffl' : 'name'
+      const searchType = isFFLSearch ? 'ffl' : 'both'
       const response = await fetch(
         `/api/ffl/search?q=${encodeURIComponent(searchQuery)}&type=${searchType}&limit=10`,
         { signal: controller.signal }
