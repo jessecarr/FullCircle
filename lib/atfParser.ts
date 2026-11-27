@@ -39,6 +39,14 @@ function getCellValue(row: any[], index: number): string {
   return String(val).trim()
 }
 
+// Pad an FFL segment with leading zeros to the correct width
+// ATF FFL format widths: Region(1), District(2), County(3), Type(2), Expiration(2), Sequence(5)
+function padFFLSegment(value: string, width: number): string {
+  const cleaned = value.replace(/\s/g, '')
+  if (!cleaned) return ''.padStart(width, '0')
+  return cleaned.padStart(width, '0')
+}
+
 // Parse Excel buffer into FFL contacts
 export function parseATFExcelBuffer(buffer: ArrayBuffer): ParseResult {
   const errors: string[] = []
@@ -116,24 +124,33 @@ export function parseATFExcelBuffer(buffer: ArrayBuffer): ParseResult {
         // Build FFL number from first 6 columns
         // Format: Region-District-County-Type-Expiration-Sequence
         // Example: 1-59-109-01-7F-32325
-        const region = getCellValue(row, colMap.region)
-        const district = getCellValue(row, colMap.district)
-        const county = getCellValue(row, colMap.county)
-        const licType = getCellValue(row, colMap.type)
-        const expiration = getCellValue(row, colMap.expiration)
-        const sequence = getCellValue(row, colMap.sequence)
+        const regionRaw = getCellValue(row, colMap.region)
+        const districtRaw = getCellValue(row, colMap.district)
+        const countyRaw = getCellValue(row, colMap.county)
+        const licTypeRaw = getCellValue(row, colMap.type)
+        const expirationRaw = getCellValue(row, colMap.expiration)
+        const sequenceRaw = getCellValue(row, colMap.sequence)
         
         // Skip rows without FFL data
-        if (!region || !sequence) {
+        if (!regionRaw || !sequenceRaw) {
           continue
         }
+        
+        // Pad each segment to its correct width per ATF spec
+        // Region(1), District(2), County(3), Type(2), Expiration(2), Sequence(5)
+        const region = padFFLSegment(regionRaw, 1)
+        const district = padFFLSegment(districtRaw, 2)
+        const county = padFFLSegment(countyRaw, 3)
+        const licType = padFFLSegment(licTypeRaw, 2)
+        const expiration = padFFLSegment(expirationRaw, 2)
+        const sequence = padFFLSegment(sequenceRaw, 5)
         
         // Full FFL format: Region-District-County-Type-Expiration-Sequence
         // Example: 1-59-109-01-7F-32325
         const licenseNumber = `${region}-${district}-${county}-${licType}-${expiration}-${sequence}`
         
         // Skip invalid FFL numbers
-        if (!region || !sequence || licenseNumber.length < 10) {
+        if (!regionRaw || !sequenceRaw || licenseNumber.length < 10) {
           continue
         }
         

@@ -198,25 +198,36 @@ export async function searchFFLContacts(
   const looksLikeFFL = trimmedQuery.includes('-') && /\d/.test(trimmedQuery)
 
   if (searchType === 'ffl' || (searchType === 'both' && looksLikeFFL)) {
-    // Check if it's the shortened X-XX-XXXXX format (3 parts)
     const parts = trimmedQuery.split('-')
     
     if (parts.length === 3) {
       // Shortened format: X-XX-XXXXX (region-district-sequence)
-      // Full format is: X-XX-X-X-XX-XXXX (region-district-county-type-exp-sequence)
-      // Search where first part matches region, second matches district, last matches sequence
+      // Full stored format is: R-DD-CCC-TT-EE-SSSSS
+      // Match region, district, and sequence (with wildcards for county/type/expiration)
       const [region, district, sequence] = parts
       
-      // Build pattern: region-district-%-%-%-sequence (with wildcards for middle parts)
-      // Also try matching sequence without leading zeros
-      const sequenceNoLeadingZeros = sequence.replace(/^0+/, '')
+      // Pad the segments to match the stored format with leading zeros
+      const regionPadded = region.padStart(1, '0')
+      const districtPadded = district.padStart(2, '0')
+      const sequencePadded = sequence.padStart(5, '0')
       
-      // Build pattern that matches the full format
-      // Example: 9-82-02660 should match 9-82-5-7-7D-2660
-      const pattern = `${region}-${district}-%-%-%-${sequenceNoLeadingZeros}`
+      // Build pattern that matches the full stored format
+      const pattern = `${regionPadded}-${districtPadded}-%-%-%-${sequencePadded}`
       queryBuilder = queryBuilder.ilike('license_number', pattern)
+    } else if (parts.length === 6) {
+      // Full FFL number format: R-DD-CCC-TT-EE-SSSSS
+      // Pad each segment to match stored format
+      const padded = [
+        parts[0].padStart(1, '0'),
+        parts[1].padStart(2, '0'),
+        parts[2].padStart(3, '0'),
+        parts[3].padStart(2, '0'),
+        parts[4].padStart(2, '0'),
+        parts[5].padStart(5, '0'),
+      ].join('-')
+      queryBuilder = queryBuilder.ilike('license_number', `${padded}%`)
     } else {
-      // Full or partial FFL number match using ilike
+      // Partial FFL number match using ilike
       queryBuilder = queryBuilder.ilike('license_number', `%${trimmedQuery}%`)
     }
   } else if (searchType === 'name' || (searchType === 'both' && !looksLikeFFL)) {

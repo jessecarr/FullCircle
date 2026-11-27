@@ -34,12 +34,19 @@ export default function FFLSearch({
   const debounceRef = useRef<NodeJS.Timeout | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  // Auto-format FFL number input: X-XX-XXXXX format
+  // Auto-format FFL number input
+  // Supports shorthand X-XX-XXXXX and full X-XX-XXX-XX-XX-XXXXX
   const formatFFLInput = (value: string): string => {
-    // Remove all non-alphanumeric characters
+    // If user typed dashes, they may be entering the full format — allow it
+    const dashCount = (value.match(/-/g) || []).length
+    if (dashCount >= 3) {
+      // Full format mode — just clean and uppercase, let user control dashes
+      return value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase()
+    }
+    
+    // Short format mode: auto-format as X-XX-XXXXX
     const cleaned = value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
     
-    // Format as X-XX-XXXXX
     let formatted = ''
     for (let i = 0; i < cleaned.length && i < 8; i++) {
       if (i === 1 || i === 3) {
@@ -226,7 +233,7 @@ export default function FFLSearch({
             value={query}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
-            placeholder={searchByFFL ? 'Enter FFL: X-XX-XXXXX (e.g., 1-59-32325)' : placeholder}
+            placeholder={searchByFFL ? 'Enter FFL: X-XX-XXXXX or full X-XX-XXX-XX-XX-XXXXX' : placeholder}
             className="w-full p-3 border-2 border-white rounded bg-[rgba(17,24,39,0.8)] text-white placeholder-[#9ca3af]"
             onFocus={() => {
               if (results.length > 0 || noResults) {
