@@ -29,42 +29,13 @@ export default function FFLSearch({
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
   const [highlightedIndex, setHighlightedIndex] = useState(-1)
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
-  const [searchByFFL, setSearchByFFL] = useState(true) // Default ON for FFL number search
   const searchRef = useRef<HTMLDivElement>(null)
   const debounceRef = useRef<NodeJS.Timeout | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  // Auto-format FFL number input
-  // Supports shorthand X-XX-XXXXX and full X-XX-XXX-XX-XX-XXXXX
-  const formatFFLInput = (value: string): string => {
-    // If user typed dashes, they may be entering the full format — allow it
-    const dashCount = (value.match(/-/g) || []).length
-    if (dashCount >= 3) {
-      // Full format mode — just clean and uppercase, let user control dashes
-      return value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase()
-    }
-    
-    // Short format mode: auto-format as X-XX-XXXXX
-    const cleaned = value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
-    
-    let formatted = ''
-    for (let i = 0; i < cleaned.length && i < 8; i++) {
-      if (i === 1 || i === 3) {
-        formatted += '-'
-      }
-      formatted += cleaned[i]
-    }
-    return formatted
-  }
-
-  // Handle input change with optional auto-formatting
+  // Handle input change — no auto-formatting, just uppercase and allow all chars
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value
-    if (searchByFFL) {
-      setQuery(formatFFLInput(value))
-    } else {
-      setQuery(value)
-    }
+    setQuery(e.target.value.toUpperCase())
   }
 
   // Close dropdown when clicking outside
@@ -92,7 +63,7 @@ export default function FFLSearch({
     }
 
     debounceRef.current = setTimeout(async () => {
-      await performSearch(query, searchByFFL)
+      await performSearch(query)
     }, 300)
 
     return () => {
@@ -100,9 +71,9 @@ export default function FFLSearch({
         clearTimeout(debounceRef.current)
       }
     }
-  }, [query, searchByFFL])
+  }, [query])
 
-  const performSearch = async (searchQuery: string, isFFLSearch: boolean) => {
+  const performSearch = async (searchQuery: string) => {
     if (!searchQuery.trim()) return
 
     // Abort any in-flight request so stale responses don't overwrite newer results
@@ -116,9 +87,8 @@ export default function FFLSearch({
     setNoResults(false)
 
     try {
-      const searchType = isFFLSearch ? 'ffl' : 'both'
       const response = await fetch(
-        `/api/ffl/search?q=${encodeURIComponent(searchQuery)}&type=${searchType}&limit=10`,
+        `/api/ffl/search?q=${encodeURIComponent(searchQuery)}&type=both&limit=10`,
         { signal: controller.signal }
       )
       const data = await response.json()
@@ -206,26 +176,6 @@ export default function FFLSearch({
     <div ref={searchRef} className={`space-y-2 ${className}`}>
       {label && <Label className="text-medium mb-2 block">{label}</Label>}
       
-      {/* Search by FFL checkbox */}
-      <div className="flex items-center gap-2 mb-2">
-        <input
-          type="checkbox"
-          id="searchByFFL"
-          checked={searchByFFL}
-          onChange={(e) => {
-            setSearchByFFL(e.target.checked)
-            // Clear query when switching modes
-            setQuery('')
-            setResults([])
-            setShowResults(false)
-          }}
-          className="w-4 h-4 rounded border-white bg-[rgba(17,24,39,0.8)] accent-blue-500"
-        />
-        <label htmlFor="searchByFFL" className="text-sm text-white cursor-pointer">
-          Search by FFL Number (auto-format: X-XX-XXXXX)
-        </label>
-      </div>
-      
       <div className="flex gap-2">
         <div className="relative flex-1">
           <input
@@ -233,7 +183,7 @@ export default function FFLSearch({
             value={query}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
-            placeholder={searchByFFL ? 'Enter FFL: X-XX-XXXXX or full X-XX-XXX-XX-XX-XXXXX' : placeholder}
+            placeholder="Search by FFL number, name, or partial match..."
             className="w-full p-3 border-2 border-white rounded bg-[rgba(17,24,39,0.8)] text-white placeholder-[#9ca3af]"
             onFocus={() => {
               if (results.length > 0 || noResults) {

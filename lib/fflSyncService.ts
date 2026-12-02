@@ -193,48 +193,90 @@ export async function searchFFLContacts(
     .from('ffl_contacts')
     .select('*')
 
-  // Determine search type based on query format
-  // FFL format: X-XX-XXX-XX-XX-XXXXX (contains dashes and numbers)
-  const looksLikeFFL = trimmedQuery.includes('-') && /\d/.test(trimmedQuery)
+  // --- Classify the query ---
+  const hasDash = trimmedQuery.includes('-')
+  const isAllAlpha = /^[A-Z\s]+$/.test(trimmedQuery)
+  // Alphanumeric-only (no dashes): could be a compact FFL like "16600258" or "166003017F00258"
+  const isCompactAlphaNum = !hasDash && /^[A-Z0-9]+$/.test(trimmedQuery)
+  // Pure digits (no dashes, no letters): partial FFL segment match like "02333"
+  const isPureDigits = /^\d+$/.test(trimmedQuery)
 
-  if (searchType === 'ffl' || (searchType === 'both' && looksLikeFFL)) {
-    const parts = trimmedQuery.split('-')
-    
-    if (parts.length === 3) {
-      // Shortened format: X-XX-XXXXX (region-district-sequence)
-      // Full stored format is: R-DD-CCC-TT-EE-SSSSS
-      // Match region, district, and sequence (with wildcards for county/type/expiration)
-      const [region, district, sequence] = parts
-      
-      // Pad the segments to match the stored format with leading zeros
-      const regionPadded = region.padStart(1, '0')
-      const districtPadded = district.padStart(2, '0')
-      const sequencePadded = sequence.padStart(5, '0')
-      
-      // Build pattern that matches the full stored format
-      const pattern = `${regionPadded}-${districtPadded}-%-%-%-${sequencePadded}`
-      queryBuilder = queryBuilder.ilike('license_number', pattern)
-    } else if (parts.length === 6) {
-      // Full FFL number format: R-DD-CCC-TT-EE-SSSSS
-      // Pad each segment to match stored format
-      const padded = [
-        parts[0].padStart(1, '0'),
-        parts[1].padStart(2, '0'),
-        parts[2].padStart(3, '0'),
-        parts[3].padStart(2, '0'),
-        parts[4].padStart(2, '0'),
-        parts[5].padStart(5, '0'),
-      ].join('-')
-      queryBuilder = queryBuilder.ilike('license_number', `${padded}%`)
-    } else {
-      // Partial FFL number match using ilike
-      queryBuilder = queryBuilder.ilike('license_number', `%${trimmedQuery}%`)
-    }
-  } else if (searchType === 'name' || (searchType === 'both' && !looksLikeFFL)) {
-    // Name search - check both license_name and trade_name
+  if (searchType === 'ffl') {
+    // Explicit FFL search — always search license_number
+    queryBuilder = queryBuilder.ilike('license_number', `%${trimmedQuery}%`)
+  } else if (searchType === 'name') {
+    // Explicit name search
     queryBuilder = queryBuilder.or(
       `license_name.ilike.%${trimmedQuery}%,trade_name.ilike.%${trimmedQuery}%`
     )
+  } else {
+    // searchType === 'both': auto-detect
+
+    if (isAllAlpha) {
+      // Pure letters → definitely a name search
+      queryBuilder = queryBuilder.or(
+        `license_name.ilike.%${trimmedQuery}%,trade_name.ilike.%${trimmedQuery}%`
+      )
+    } else if (hasDash) {
+      // Has dashes → treat as FFL number pattern
+      const parts = trimmedQuery.split('-')
+
+      if (parts.length === 3) {
+        // Shorthand format: R-DD-SSSSS
+        const [region, district, sequence] = parts
+        const regionPadded = region.padStart(1, '0')
+        const districtPadded = district.padStart(2, '0')
+        const sequencePadded = sequence.padStart(5, '0')
+        const pattern = `${regionPadded}-${districtPadded}-%-%-%-${sequencePadded}`
+        queryBuilder = queryBuilder.ilike('license_number', pattern)
+      } else if (parts.length === 6) {
+        // Full format: R-DD-CCC-TT-EE-SSSSS
+        const padded = [
+          parts[0].padStart(1, '0'),
+          parts[1].padStart(2, '0'),
+          parts[2].padStart(3, '0'),
+          parts[3].padStart(2, '0'),
+          parts[4].padStart(2, '0'),
+          parts[5].padStart(5, '0'),
+        ].join('-')
+        queryBuilder = queryBuilder.ilike('license_number', `${padded}%`)
+      } else {
+        // Other dashed input → partial license_number match
+        queryBuilder = queryBuilder.ilike('license_number', `%${trimmedQuery}%`)
+      }
+    } else if (isCompactAlphaNum) {
+      // No dashes, alphanumeric — could be compact FFL or partial match
+      // Shorthand compact: 8 chars → R DD SSSSS  (1+2+5)
+      // Full compact: 15 chars max → R DD CCC TT EE SSSSS (1+2+3+2+2+5)
+      if (isPureDigits && trimmedQuery.length === 8) {
+        // e.g. "16600258" → region=1, district=66, sequence=00258
+        const region = trimmedQuery.slice(0, 1).padStart(1, '0')
+        const district = trimmedQuery.slice(1, 3).padStart(2, '0')
+        const sequence = trimmedQuery.slice(3, 8).padStart(5, '0')
+        const pattern = `${region}-${district}-%-%-%-${sequence}`
+        queryBuilder = queryBuilder.ilike('license_number', pattern)
+      } else if (trimmedQuery.length === 15) {
+        // e.g. "166003017F00258" → R=1 DD=66 CCC=003 TT=01 EE=7F SSSSS=00258
+        const region = trimmedQuery.slice(0, 1).padStart(1, '0')
+        const district = trimmedQuery.slice(1, 3).padStart(2, '0')
+        const county = trimmedQuery.slice(3, 6).padStart(3, '0')
+        const licType = trimmedQuery.slice(6, 8).padStart(2, '0')
+        const expiration = trimmedQuery.slice(8, 10).padStart(2, '0')
+        const sequence = trimmedQuery.slice(10, 15).padStart(5, '0')
+        const full = `${region}-${district}-${county}-${licType}-${expiration}-${sequence}`
+        queryBuilder = queryBuilder.ilike('license_number', `${full}%`)
+      } else {
+        // Partial alphanumeric — search both license_number and names
+        queryBuilder = queryBuilder.or(
+          `license_number.ilike.%${trimmedQuery}%,license_name.ilike.%${trimmedQuery}%,trade_name.ilike.%${trimmedQuery}%`
+        )
+      }
+    } else {
+      // Fallback: search everything
+      queryBuilder = queryBuilder.or(
+        `license_number.ilike.%${trimmedQuery}%,license_name.ilike.%${trimmedQuery}%,trade_name.ilike.%${trimmedQuery}%`
+      )
+    }
   }
 
   // Filter by state if provided
